@@ -159,6 +159,78 @@ provider submissions.
   interrupted work.
 - Publisher confirms ensure the original RabbitMQ message is
   acknowledged only after successful forwarding.
+
+### Kubernetes Reliability Testing
+
+Controlled failure-injection tests were performed in a local
+Kubernetes (Kind) environment on December 1, 2026.
+
+Tests used the configurable mock SMS provider. No real SMS messages
+were sent.
+
+#### Test A: Recovery after transient failures
+
+**Scenario:** Simulate two transient provider failures before allowing
+the third attempt to succeed.
+
+Configuration:
+
+`NOTIFYFLOW_MOCK_FAILURES_BEFORE_SUCCESS=2`
+
+Verified results:
+
+| Measurement | Result |
+|---|---:|
+| Notification ID | 2 |
+| Provider attempts | 3 |
+| Retry events | 2 |
+| Mock provider acceptance | 1 |
+| DLQ events | 0 |
+| Final database status | `sent` |
+
+Application logs, PostgreSQL, and Prometheus confirmed the successful
+third attempt.
+
+#### Test B: Retry exhaustion and dead-letter routing
+
+**Scenario:** Simulate failures on all three permitted attempts.
+
+Configuration:
+
+`NOTIFYFLOW_MOCK_FAILURES_BEFORE_SUCCESS=3`
+
+Verified results:
+
+| Measurement | Result |
+|---|---:|
+| Notification ID | 3 |
+| Provider attempts | 3 |
+| Retry events | 2 |
+| Mock provider acceptance | 0 |
+| DLQ events | 1 |
+| Final database status | `failed` |
+| Provider status | `retry_exhausted` |
+| RabbitMQ DLQ message count | 1 |
+
+PostgreSQL confirmed the terminal failure state. RabbitMQ confirmed
+that one message was present in `notifyflow.dlq`. Prometheus recorded
+one DLQ event.
+
+#### Test environment and limitations
+
+- Kubernetes: Local Kind cluster.
+- Database: PostgreSQL.
+- Message broker: RabbitMQ.
+- Provider: Configurable mock SMS provider.
+- Maximum processing attempts: 3.
+- Retry delay: 5 seconds.
+- Monitoring: Prometheus.
+
+These tests validate controlled retry, recovery, and dead-letter
+handling. Mock provider acceptance does not establish actual SMS
+delivery to a handset. These tests also do not establish production
+throughput or availability.
+
 ## 📡 API Reference
 The following endpoints are available:
 Method	Endpoint	Purpose

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: notifyflow-config
+  namespace: notifyflow
+data:
+  RABBITMQ_HOST: "rabbitmq"
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_USERNAME: "notifyflow_app"
+  RABBITMQ_VHOST: "notifyflow"
+  WEB_PUSH_TIMEOUT_SECONDS: "10"
+  WEB_PUSH_TTL_SECONDS: "3600"
+  VAPID_PUBLIC_KEY: "BM_3Wqp0gTEf8BK5D7YbhM6PjQxObmlrsrktRLUo_ov_60XZmFmue7A_8JPxvYfuHuOiIgyTdhPVrtIro3WxCSE"
+  VAPID_SUBJECT: "mailto:ishan.1si20is015@gmail.com"

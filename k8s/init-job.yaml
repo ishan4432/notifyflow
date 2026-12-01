@@ -1,0 +1,61 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: notifyflow-init
+  namespace: notifyflow
+  labels:
+    app.kubernetes.io/name: notifyflow
+    app.kubernetes.io/component: initialization
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: notifyflow
+        app.kubernetes.io/component: initialization
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: notifyflow-init
+          image: notifyflow:local
+          imagePullPolicy: IfNotPresent
+          workingDir: /app
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              DB_PASSWORD_ENCODED="$(python -c 'import os; from urllib.parse import quote; print(quote(os.environ["POSTGRES_PASSWORD"], safe=""))')"
+              export DATABASE_URL="postgresql+psycopg://notifyflow_app:${DB_PASSWORD_ENCODED}@postgres:5432/notifyflow"
+
+              echo "Running database migrations..."
+              alembic upgrade head
+
+              echo "Setting up SMS RabbitMQ topology..."
+              python -m scripts.setup_rabbitmq
+
+              echo "Setting up push RabbitMQ topology..."
+              python -m scripts.setup_push_rabbitmq
+
+              echo "NotifyFlow initialization completed."
+          envFrom:
+            - configMapRef:
+                name: notifyflow-config
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: POSTGRES_PASSWORD
+            - name: DLR_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: DLR_WEBHOOK_SECRET
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: RABBITMQ_PASSWORD
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false

@@ -1,0 +1,364 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notifyflow-api
+  namespace: notifyflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notifyflow-api
+  template:
+    metadata:
+      labels:
+        app: notifyflow-api
+    spec:
+      containers:
+        - name: api
+          image: notifyflow:local
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/opt/notifyflow/start-app.sh"]
+          args: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: notifyflow-config
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: POSTGRES_PASSWORD
+            - name: DLR_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: DLR_WEBHOOK_SECRET
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: RABBITMQ_PASSWORD
+          volumeMounts:
+            - name: startup-script
+              mountPath: /opt/notifyflow
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+      volumes:
+        - name: startup-script
+          configMap:
+            name: notifyflow-startup
+            defaultMode: 0555
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notifyflow-sms-consumer
+  namespace: notifyflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notifyflow-sms-consumer
+  template:
+    metadata:
+      labels:
+        app: notifyflow-sms-consumer
+    spec:
+      containers:
+        - name: sms-consumer
+          image: notifyflow:local
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/opt/notifyflow/start-app.sh"]
+          args: ["python", "-m", "scripts.consumer"]
+          ports:
+            - name: metrics
+              containerPort: 9103
+          envFrom:
+            - configMapRef:
+                name: notifyflow-config
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: POSTGRES_PASSWORD
+            - name: DLR_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: DLR_WEBHOOK_SECRET
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: RABBITMQ_PASSWORD
+            - name: NOTIFYFLOW_SMS_CONSUMER_METRICS_HOST
+              value: "0.0.0.0"
+            - name: NOTIFYFLOW_SMS_CONSUMER_METRICS_PORT
+              value: "9103"
+          volumeMounts:
+            - name: startup-script
+              mountPath: /opt/notifyflow
+              readOnly: true
+          livenessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "kill -0 1"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+      volumes:
+        - name: startup-script
+          configMap:
+            name: notifyflow-startup
+            defaultMode: 0555
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notifyflow-sms-publisher
+  namespace: notifyflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notifyflow-sms-publisher
+  template:
+    metadata:
+      labels:
+        app: notifyflow-sms-publisher
+    spec:
+      containers:
+        - name: sms-publisher
+          image: notifyflow:local
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/opt/notifyflow/start-app.sh"]
+          args: ["python", "-m", "scripts.outbox_publisher"]
+          ports:
+            - name: metrics
+              containerPort: 9104
+          envFrom:
+            - configMapRef:
+                name: notifyflow-config
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: POSTGRES_PASSWORD
+            - name: DLR_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: DLR_WEBHOOK_SECRET
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: RABBITMQ_PASSWORD
+            - name: NOTIFYFLOW_SMS_PUBLISHER_METRICS_HOST
+              value: "0.0.0.0"
+            - name: NOTIFYFLOW_SMS_PUBLISHER_METRICS_PORT
+              value: "9104"
+          volumeMounts:
+            - name: startup-script
+              mountPath: /opt/notifyflow
+              readOnly: true
+          livenessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "kill -0 1"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+      volumes:
+        - name: startup-script
+          configMap:
+            name: notifyflow-startup
+            defaultMode: 0555
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notifyflow-push-consumer
+  namespace: notifyflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notifyflow-push-consumer
+  template:
+    metadata:
+      labels:
+        app: notifyflow-push-consumer
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: push-consumer
+          image: notifyflow:local
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/opt/notifyflow/start-app.sh"]
+          args: ["python", "-m", "scripts.push_consumer"]
+          ports:
+            - name: metrics
+              containerPort: 9101
+          envFrom:
+            - configMapRef:
+                name: notifyflow-config
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: POSTGRES_PASSWORD
+            - name: DLR_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: DLR_WEBHOOK_SECRET
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: RABBITMQ_PASSWORD
+            - name: NOTIFYFLOW_PUSH_METRICS_HOST
+              value: "0.0.0.0"
+            - name: NOTIFYFLOW_PUSH_METRICS_PORT
+              value: "9101"
+            - name: VAPID_PRIVATE_KEY_PATH
+              value: /etc/notifyflow/secrets/vapid_private_key.pem
+          volumeMounts:
+            - name: startup-script
+              mountPath: /opt/notifyflow
+              readOnly: true
+            - name: vapid-private-key
+              mountPath: /etc/notifyflow/secrets
+              readOnly: true
+          livenessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "kill -0 1"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+      volumes:
+        - name: startup-script
+          configMap:
+            name: notifyflow-startup
+            defaultMode: 0555
+        - name: vapid-private-key
+          secret:
+            secretName: notifyflow-secrets
+            defaultMode: 0444
+            items:
+              - key: vapid_private_key.pem
+                path: vapid_private_key.pem
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notifyflow-push-publisher
+  namespace: notifyflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notifyflow-push-publisher
+  template:
+    metadata:
+      labels:
+        app: notifyflow-push-publisher
+    spec:
+      containers:
+        - name: push-publisher
+          image: notifyflow:local
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/opt/notifyflow/start-app.sh"]
+          args: ["python", "-m", "scripts.push_outbox_publisher"]
+          ports:
+            - name: metrics
+              containerPort: 9102
+          envFrom:
+            - configMapRef:
+                name: notifyflow-config
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: POSTGRES_PASSWORD
+            - name: DLR_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: DLR_WEBHOOK_SECRET
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notifyflow-secrets
+                  key: RABBITMQ_PASSWORD
+            - name: NOTIFYFLOW_PUSH_PUBLISHER_METRICS_HOST
+              value: "0.0.0.0"
+            - name: NOTIFYFLOW_PUSH_PUBLISHER_METRICS_PORT
+              value: "9102"
+          volumeMounts:
+            - name: startup-script
+              mountPath: /opt/notifyflow
+              readOnly: true
+          livenessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "kill -0 1"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+      volumes:
+        - name: startup-script
+          configMap:
+            name: notifyflow-startup
+            defaultMode: 0555

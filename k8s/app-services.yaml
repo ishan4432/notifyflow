@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: notifyflow-api
+  namespace: notifyflow
+spec:
+  type: ClusterIP
+  selector:
+    app: notifyflow-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notifyflow-sms-consumer
+  namespace: notifyflow
+spec:
+  type: ClusterIP
+  selector:
+    app: notifyflow-sms-consumer
+  ports:
+    - name: metrics
+      port: 9103
+      targetPort: 9103
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notifyflow-sms-publisher
+  namespace: notifyflow
+spec:
+  type: ClusterIP
+  selector:
+    app: notifyflow-sms-publisher
+  ports:
+    - name: metrics
+      port: 9104
+      targetPort: 9104
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notifyflow-push-consumer
+  namespace: notifyflow
+spec:
+  type: ClusterIP
+  selector:
+    app: notifyflow-push-consumer
+  ports:
+    - name: metrics
+      port: 9101
+      targetPort: 9101
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notifyflow-push-publisher
+  namespace: notifyflow
+spec:
+  type: ClusterIP
+  selector:
+    app: notifyflow-push-publisher
+  ports:
+    - name: metrics
+      port: 9102
+      targetPort: 9102

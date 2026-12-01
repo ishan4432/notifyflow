@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: notifyflow-startup
+  namespace: notifyflow
+data:
+  start-app.sh: |
+    #!/bin/sh
+    set -eu
+
+    DB_PASSWORD_ENCODED="$(python -c 'import os; from urllib.parse import quote; print(quote(os.environ["POSTGRES_PASSWORD"], safe=""))')"
+
+    export DATABASE_URL="postgresql+psycopg://notifyflow_app:${DB_PASSWORD_ENCODED}@postgres:5432/notifyflow"
+
+    exec "$@"
