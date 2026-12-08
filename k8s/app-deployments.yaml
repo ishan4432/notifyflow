@@ -13,6 +13,7 @@ spec:
       labels:
         app: notifyflow-api
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: api
           image: notifyflow:local
@@ -86,6 +87,7 @@ spec:
       labels:
         app: notifyflow-sms-consumer
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: sms-consumer
           image: notifyflow:local
@@ -156,6 +158,7 @@ spec:
       labels:
         app: notifyflow-sms-publisher
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: sms-publisher
           image: notifyflow:local
@@ -309,6 +312,7 @@ spec:
       labels:
         app: notifyflow-push-publisher
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: push-publisher
           image: notifyflow:local

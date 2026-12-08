@@ -33,3 +33,12 @@ README.md.backup
 
 # Exploratory benchmark results
 benchmarks/api_results_*.csv
+
+# Local database backups
+backups/*.dump
+
+# Timestamped Kubernetes backups
+k8s/*.bak.*
+
+# Local monitoring configuration backups
+monitoring/*.before-k8s-*

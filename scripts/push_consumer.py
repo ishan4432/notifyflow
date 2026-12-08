@@ -1172,6 +1172,34 @@ async def handle_push_message(
 # Consumer startup
 # ---------------------------------------------------------
 
+async def connect_to_rabbitmq():
+    """Keep retrying the initial RabbitMQ connection until it succeeds."""
+    delay = 1
+
+    while True:
+        try:
+            connection = await aio_pika.connect_robust(
+                host=settings.RABBITMQ_HOST,
+                port=settings.RABBITMQ_PORT,
+                login=settings.RABBITMQ_USERNAME,
+                password=settings.RABBITMQ_PASSWORD.get_secret_value(),
+                virtualhost=settings.RABBITMQ_VHOST,
+                timeout=10,
+            )
+
+            logger.info("Connected to RabbitMQ")
+            return connection
+
+        except OSError:
+            logger.exception(
+                "RabbitMQ startup connection failed. Retrying in %s seconds",
+                delay,
+            )
+
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 30)
+
+
 async def main():
 
     # Metrics belong to this consumer process, not the FastAPI process.
@@ -1196,14 +1224,7 @@ async def main():
 
     provider = get_web_push_provider()
 
-    connection = await aio_pika.connect_robust(
-        host=settings.RABBITMQ_HOST,
-        port=settings.RABBITMQ_PORT,
-        login=settings.RABBITMQ_USERNAME,
-        password=settings.RABBITMQ_PASSWORD.get_secret_value(),
-        virtualhost=settings.RABBITMQ_VHOST,
-        timeout=10,
-    )
+    connection = await connect_to_rabbitmq()
 
     try:
         consumer_channel = await connection.channel()

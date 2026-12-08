@@ -1219,3 +1219,41 @@ def test_transient_provider_failure_then_retry_succeeds(
     assert final_result.attempts == 2
     assert final_result.push_status_code == 201
     assert final_result.accepted_at is not None
+
+def test_connect_to_rabbitmq_retries_after_initial_failure(
+    monkeypatch,
+):
+    calls = {"connect": 0}
+    delays = []
+    expected_connection = object()
+
+    async def fake_connect_robust(**kwargs):
+        calls["connect"] += 1
+
+        if calls["connect"] < 4:
+            raise OSError("Simulated RabbitMQ connection failure")
+
+        return expected_connection
+
+    async def fake_sleep(delay):
+        delays.append(delay)
+
+    monkeypatch.setattr(
+        push_consumer.aio_pika,
+        "connect_robust",
+        fake_connect_robust,
+    )
+
+    monkeypatch.setattr(
+        push_consumer.asyncio,
+        "sleep",
+        fake_sleep,
+    )
+
+    connection = asyncio.run(
+        push_consumer.connect_to_rabbitmq()
+    )
+
+    assert connection is expected_connection
+    assert calls["connect"] == 4
+    assert delays == [1, 2, 4]

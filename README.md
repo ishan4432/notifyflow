@@ -141,15 +141,22 @@ event being recorded.
 Dedicated publishers transfer pending outbox events to RabbitMQ using
 publisher confirmations.
 ### Idempotency
-The Push API supports the Idempotency-Key request header.
-- Repeated requests with the same key and payload return the existing
-  notification.
-- Reusing the same key with a different payload returns HTTP 409.
+Both the SMS and Push APIs support the Idempotency-Key request header.
+
+- Repeated SMS and Push requests with the same key and payload
+  return the existing notification rather than creating a duplicate.
+- The Push API returns HTTP 409 when a key is reused with a
+  different payload.
 - PostgreSQL conflict handling prevents duplicate notification and
   outbox creation.
-The SMS consumer uses an inbox/idempotency mechanism and a stable
+
+The SMS consumer also uses an inbox/idempotency mechanism and a stable
 provider idempotency key to help prevent duplicate processing and
 provider submissions.
+
+The SMS API idempotency behavior was verified by submitting the same
+request twice with the same key; both responses returned notification
+ID 6.
 ### Retry and Recovery
 - Transient provider failures are retried.
 - Retry queues use a 5-second delay.
@@ -159,6 +166,12 @@ provider submissions.
   interrupted work.
 - Publisher confirms ensure the original RabbitMQ message is
   acknowledged only after successful forwarding.
+
+The SMS consumer also retries transient errors during its initial
+RabbitMQ connection. A startup failure caused by an `OSError` is logged
+and retried after a 5-second delay rather than immediately terminating
+the consumer. This retry handles initial connection failures; it does
+not replace application-level message retry and recovery behavior.
 
 ### Kubernetes Reliability Testing
 
@@ -231,6 +244,74 @@ handling. Mock provider acceptance does not establish actual SMS
 delivery to a handset. These tests also do not establish production
 throughput or availability.
 
+### Kubernetes Horizontal Pod Autoscaling (HPA)
+
+A separate CPU-based autoscaling experiment was performed in the local
+Kind cluster using a temporary synthetic workload. This isolated test
+validated Kubernetes HPA scale-out without changing the NotifyFlow
+application deployments.
+
+**Test configuration:**
+
+| Setting | Value |
+|---|---:|
+| Minimum replicas | 1 |
+| Maximum replicas | 3 |
+| CPU utilization target | 50% of request |
+| CPU request per pod | 100m |
+| CPU limit per pod | 500m |
+| Memory request per pod | 32Mi |
+| Memory limit per pod | 128Mi |
+| Workload | Synthetic CPU stress |
+
+**Observed results:**
+
+- The HPA observed approximately 499–501% CPU utilization relative
+  to the 100m CPU request.
+- The Deployment scaled from 1 to 3 replicas.
+- All 3 test pods reached Running and Ready status.
+- Metrics Server supplied the CPU metrics used by the HPA.
+
+The percentage is measured against the pod's CPU request, not as a
+percentage of total node CPU capacity.
+
+**NotifyFlow API HPA configuration:**
+
+The actual API HPA remained configured with a minimum of 1 replica,
+a maximum of 3 replicas, and a 70% CPU utilization target. During
+the observed test, API CPU utilization was approximately 2–4%, so
+the API did not scale out.
+
+**Limitations:**
+
+- The scale-out test used a temporary synthetic workload, not actual
+  NotifyFlow API traffic.
+- The experiment ran on a single-node local Kind cluster; it does not
+  demonstrate production multi-node high availability.
+- Automatic HPA scale-down was not validated.
+- The temporary test Deployment and its HPA were removed after testing.
+  The existing NotifyFlow deployments and API HPA were left unchanged.
+
+### Kubernetes Deployment Verification
+
+The application was deployed to a local Kind Kubernetes cluster.
+The following checks were performed on December 8, 2026:
+
+- NotifyFlow API health endpoint returned HTTP 200.
+- PostgreSQL reported that it was accepting connections.
+- RabbitMQ diagnostics returned `Ping succeeded`.
+- API, SMS consumer, SMS publisher, Push consumer, Push publisher,
+  PostgreSQL, and RabbitMQ pods were Running and Ready at inspection.
+- The SMS API accepted a test notification with HTTP 202.
+- The notification subsequently reached `sent` status through the
+  mock SMS provider.
+- Repeating the request with the same idempotency key returned the
+  same notification ID.
+
+The `sent` status confirms mock-provider acceptance, not delivery to
+a real carrier or handset. The deployment was verified on a local
+Kind cluster and does not establish production high availability.
+
 ## 📡 API Reference
 The following endpoints are available:
 Method	Endpoint	Purpose
@@ -284,6 +365,34 @@ Monitoring covers:
 - Worker processing behavior.
 Grafana provides dashboards and configured alert rules for operational
 visibility.
+
+### Grafana Dashboard Verification
+
+The `NotifyFlow - SMS Publisher Monitoring` dashboard includes SMS
+publisher and consumer panels.
+
+During the December 8, 2026 verification:
+
+| Observation | Value |
+|---|---:|
+| SMS publish attempts | 1 |
+| RabbitMQ publisher confirmations | 1 |
+| SMS publish failures | 0 |
+| Observed publishing duration | 14.7 ms |
+| SMS provider attempts | 1 |
+| Mock provider accepted | 1 |
+| SMS consumer errors | 0 |
+| Observed processing duration | 86.5 ms |
+
+These are individual observations from a functional test, not
+throughput benchmarks, averages across a load test, or p95/p99
+latency measurements.
+
+The consumer DLQ event counter showed 0 for the currently scraped
+consumer instances. Separately, RabbitMQ inspection found one retained
+historical malformed test message in the SMS dead-letter queue. That
+message was inspected and preserved; it was not purged or replayed.
+
 ### Benchmark Results
 Local API benchmark results using:
 - 2,000 requests per measured run.
@@ -336,7 +445,7 @@ The project includes automated tests for:
 - Retry and recovery scenarios.
 - Provider factories.
 - Metrics.
-Latest recorded full regression test result: 107 passed, 1 warning.
+Latest recorded full regression test result: **117 passed, 1 warning** (Starlette/httpx deprecation warning).
 
 Run the test suite:
 PYTHONPATH=. pytest -v
@@ -568,9 +677,10 @@ notifyflow/
 ├── requirements.txt
 └── README.md
 ## 🛠️ Future Improvements
-- Kubernetes deployment and orchestration.
+- Production multi-node Kubernetes deployment, high availability, and orchestration.
 - Production-scale load testing and resource monitoring.
-- Expanded operational dashboards and alert validation.
+- Expand dashboard coverage and validate alert delivery under
+  controlled failure scenarios.
 - End-to-end integration testing with real SMS provider environments.
 - Automated deployment and CI/CD workflows.
 - Production secret management and deployment hardening.

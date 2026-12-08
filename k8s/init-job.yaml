@@ -15,6 +15,7 @@ spec:
         app.kubernetes.io/component: initialization
     spec:
       restartPolicy: Never
+      automountServiceAccountToken: false
       containers:
         - name: notifyflow-init
           image: notifyflow:local
