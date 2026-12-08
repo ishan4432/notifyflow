@@ -568,6 +568,33 @@ async def process_message(
         )
 
 
+async def connect_to_rabbitmq():
+    """Retry the initial RabbitMQ connection after transient OS errors."""
+    connection_attempt = 0
+
+    while True:
+        connection_attempt += 1
+
+        try:
+            return await aio_pika.connect_robust(
+                host=settings.RABBITMQ_HOST,
+                port=settings.RABBITMQ_PORT,
+                login=settings.RABBITMQ_USERNAME,
+                password=settings.RABBITMQ_PASSWORD.get_secret_value(),
+                virtualhost=settings.RABBITMQ_VHOST,
+                timeout=10,
+            )
+
+        except OSError as exc:
+            logger.warning(
+                "Initial RabbitMQ connection failed (attempt %s): %s. "
+                "Retrying in 5 seconds.",
+                connection_attempt,
+                exc,
+            )
+            await asyncio.sleep(5)
+
+
 async def main():
 
     # Expose metrics from this independent consumer process.
@@ -590,14 +617,7 @@ async def main():
     # One provider instance for this consumer process.
     provider = get_sms_provider()
 
-    connection = await aio_pika.connect_robust(
-        host=settings.RABBITMQ_HOST,
-        port=settings.RABBITMQ_PORT,
-        login=settings.RABBITMQ_USERNAME,
-        password=settings.RABBITMQ_PASSWORD.get_secret_value(),
-        virtualhost=settings.RABBITMQ_VHOST,
-        timeout=10,
-    )
+    connection = await connect_to_rabbitmq()
 
     try:
         consumer_channel = await connection.channel()
